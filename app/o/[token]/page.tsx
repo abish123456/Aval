@@ -754,6 +754,12 @@ function PayView({ token, totalPaise, onPaid }: { token: string; totalPaise: num
         return
       }
 
+      if (data.alreadyPaid) {
+        // The payment had already reached Razorpay; the server has now recorded it.
+        onPaid()
+        return
+      }
+
       if (data.simulated) {
         alert('Payment confirmed successfully! Your order is now in production.')
         onPaid()
