@@ -6,6 +6,7 @@ import { requirePermission, AuthError } from '@/src/server/auth/rbac'
 import { ok, apiError } from '@/src/server/api/helpers'
 import { escapeHtml } from '@/src/server/api/html'
 import { rateLimit, clientIp } from '@/src/server/api/rate-limit'
+import { ownerEmail, oneLine, flushOutboxSoon } from '@/src/server/email/outbox'
 
 // ---------------------------------------------------------------------------
 // POST /api/custom-orders — Public submission
@@ -50,12 +51,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           htmlBody: `<p>Dear ${escapeHtml(body.name)},</p><p>Thank you for your custom bridal accessory request! Our artisans in Kanyakumari will review your request and send you a personalised quote within 2–3 business days.</p><p><strong>Your Request ID:</strong> ${customOrder.id}</p><p>With warmth,<br/>The AVAL Team</p>`,
         },
         {
-          to: process.env.EMAIL_FROM ?? 'hello@avalstore.in',
-          subject: `New custom order request from ${body.name.replace(/[\r\n]+/g, ' ')}`,
+          to: ownerEmail() ?? 'hello@avalstore.in',
+          subject: `New custom order request from ${oneLine(body.name)}`,
           htmlBody: `<p>New custom order request received:</p><p><strong>Name:</strong> ${escapeHtml(body.name)}<br/><strong>Email:</strong> ${escapeHtml(body.email)}<br/><strong>Phone:</strong> ${escapeHtml(body.phone)}<br/><strong>Description:</strong> ${escapeHtml(body.description)}<br/><strong>Budget:</strong> ${escapeHtml(body.budget ?? 'Not specified')}<br/><strong>Wedding Date:</strong> ${escapeHtml(body.weddingDate ?? 'Not specified')}</p>`,
         },
       ],
     })
+
+    flushOutboxSoon()
 
     return NextResponse.json({ success: true, data: { id: customOrder.id } }, { status: 201 })
   } catch (error) {

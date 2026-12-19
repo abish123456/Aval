@@ -1,6 +1,6 @@
 # AVAL Store — Automated Workflow Discovery & End-to-End Test Report
 
-Scope: the whole application, discovered from code, routes, UI, APIs and database. During discovery and testing no application source file was modified. Afterwards, on your instruction ("fix the payment bug first"), I fixed **WF-01 only**; §10 records that fix and its regression run. Every number below comes from `register.json`, my execution register (495 recorded scenarios). Nothing in this report is counted as tested unless it was executed.
+Scope: the whole application, discovered from code, routes, UI, APIs and database. During discovery and testing no application source file was modified. Afterwards, on your instructions, I fixed **WF-01** (payment, §10) and **WF-02** (owner notifications, §11). Nothing else has been changed. Every number below comes from `register.json`, my execution register (509 recorded scenarios). Nothing in this report is counted as tested unless it was executed.
 
 Companion documents: `AUDIT_REPORT.md` (static audit, 55/100) and `AUDIT_MANUAL_TEST_PLAN.md`.
 
@@ -11,14 +11,14 @@ Companion documents: `AUDIT_REPORT.md` (static audit, 55/100) and `AUDIT_MANUAL_
 | | |
 |---|---|
 | Workflows discovered | **25** (plus 9 cross-module chains) |
-| Scenarios generated / executed | **495 / 495** (488 original + 7 added: 5 for the WF-01 fix, 1 repeated-race probe, 1 settings check that needs a browser) |
-| Passed | **457** (92.3 %) |
-| Failed (real defects or gaps) | **37**, grouped into **22 open issues** (3 × P1, 10 × P2, 9 × P3). WF-01 is fixed; one new P2 (WF-23) was found during regression. |
+| Scenarios generated / executed | **509 / 509** (488 original + 21 added: 5 for WF-01, 14 for WF-02, 1 repeated-race probe, 1 settings check that needs a browser) |
+| Passed | **472** (92.7 %) |
+| Failed (real defects or gaps) | **36**, grouped into **21 open issues** (2 × P1, 10 × P2, 9 × P3). WF-01 and WF-02 are fixed locally; one new P2 (WF-23) was found during regression. |
 | Blocked / not tested at scenario level | **1** (W17-SETTINGS-11, needs a browser check of a settings value; the related gap is WF-22). See §8 for areas I did not generate scenarios for. |
-| Application source changed | **Two files, for WF-01 only** (`app/api/enquiries/[token]/pay/route.ts`, `app/o/[token]/page.tsx`). Uncommitted, not deployed. |
+| Application source changed | **WF-01** (2 files, committed locally as `bab7ec8`) and **WF-02** (8 files, uncommitted, §11). Neither is deployed. |
 | Production database | **Untouched.** All tests ran on a throwaway local Postgres. The fix is not deployed, so production behaves as before. |
 
-**Verdict.** The core money path works in the happy path: a customer can browse, order with server-side pricing, pay with Razorpay test mode, chat, and receive fulfilment updates. Stock, coupons and cancellation are consistent under concurrency. But the store is **not safe to run unattended** until the remaining P1 issues are fixed. WF-01 (a customer could be charged while the order stayed unpaid) is now fixed locally and regression-tested; it still needs to be deployed. The most serious open items: the owner is never told that an order arrived (WF-02), and the login limiter can lock the owner out (WF-03).
+**Verdict.** The core money path works in the happy path: a customer can browse, order with server-side pricing, pay with Razorpay test mode, chat, and receive fulfilment updates. Stock, coupons and cancellation are consistent under concurrency. But the store is **not safe to run unattended** until the remaining P1 issues are fixed. WF-01 (a customer could be charged while the order stayed unpaid) is now fixed locally and regression-tested; it still needs to be deployed. WF-02 (the owner was never told about orders) is also fixed locally, pending deployment and a real mailbox setting. The most serious open items now: the login limiter can lock the owner out (WF-03) and product photos break in production mode (WF-04).
 
 ---
 
@@ -106,14 +106,14 @@ Companion documents: `AUDIT_REPORT.md` (static audit, 55/100) and `AUDIT_MANUAL_
 | W16 Categories | 12 | 12 | 0 |
 | W17 Settings | 20 | 18 | 1 |
 | W18 Upload | 11 | 10 | 1 |
-| W19 Email / cron | 8 | 5 | 3 |
+| W19 Email / cron | 22 | 20 | 2 |
 | W20 Consistency / reports | 12 | 12 | 0 |
 | W21 Concurrency | 4 | 3 | 1 |
 | W22 DB outage | 11 | 10 | 1 |
 | W23 Gateway failure | 2 | 2 | 0 |
 | W24 Admin panel UI | 11 | 8 | 3 |
 | W25 Legacy APIs | 28 | 25 | 3 |
-| **Total** | **495** | **457** | **37** |
+| **Total** | **509** | **472** | **36** |
 
 (W02 cart pricing is covered inside W03/W10 scenarios.)
 
@@ -133,7 +133,7 @@ Severity: **P1** = money or the business at risk, fix before launch. **P2** = vi
 | ID | Issue | Reg | Where to change |
 |---|---|---|---|
 | WF-01 | **FIXED locally (see §10), not yet deployed.** *Original defect:* **Customer can be charged but the order stays unpaid.** Every click on *Pay* creates a new Razorpay order and overwrites the stored id. A signed payment for the earlier id is rejected (400), and its webhook returns NOT_FOUND. Four parallel clicks make four orders and only the last can ever be matched. Confirms AUD-005. | W06-PAYMENT-03/04/05/25 | `app/api/enquiries/[token]/pay/route.ts` (reuse the open order), `…/pay/verify`, `app/api/webhooks/razorpay-enquiry/route.ts` (match any order id issued for the enquiry) |
-| WF-02 | **The owner is never told about a new order.** 160 orders placed, 0 outbox rows. Only custom requests and quotes queue email. Even those are never sent, because nothing calls `/api/cron/send-emails` (no scheduler in the repo). | W19-EMAIL-CRON-01, 07 | `app/api/enquiries/route.ts` (queue a notification), a scheduler (`vercel.json` or host cron), `app/api/cron/send-emails/route.ts` |
+| WF-02 | **FIXED locally (see §11), not yet deployed.** *Original defect:* **The owner is never told about a new order.** 160 orders placed, 0 outbox rows. Only custom requests and quotes queue email. Even those are never sent, because nothing calls `/api/cron/send-emails` (no scheduler in the repo). | W19-EMAIL-CRON-01, 07 | `app/api/enquiries/route.ts` (queue a notification), a scheduler (`vercel.json` or host cron), `app/api/cron/send-emails/route.ts` |
 | WF-03 | **Anyone can lock the owner out of the admin, and the limiter is spoofable.** Login is limited per *email* (10 per 15 min), and successful logins count too, so a legitimate admin can lock themselves out. I locked my own test account twice during this audit. Order and review limits key on `X-Forwarded-For`, which a client can change per request. | W12-AUTH-ACCOUNT-07b/07c, W03-ORDER-CREATE-R02 | `src/server/auth/handlers.ts`, `src/server/api/rate-limit.ts` (count failures only; key on IP + email; trust the proxy's header only) |
 | WF-04 | **Product images uploaded in the admin do not show in production mode.** The file is written to `public/uploads` but returns 404 under `next start` (and a serverless host has a read-only disk). Confirms AUD-010. | W18-UPLOAD-02 | `app/api/admin/upload/route.ts` (move to object storage such as Supabase Storage) |
 
@@ -175,7 +175,7 @@ Previously reported and still open from `AUDIT_REPORT.md`: **AUD-001 (P0)** the 
 Fix order, smallest safe step first. Only WF-01 has been done. Everything else below needs your approval first.
 
 1. ~~**WF-01** payment~~ **Done locally** (open Razorpay order is reused; see §10). Still to do: review the diff, commit, deploy.
-2. **WF-02** notifications and a scheduler, so the owner hears about every order. Decide where this will be hosted first.
+2. ~~**WF-02** notifications~~ **Done locally** (alerts are emailed right after each order and payment; see §11). Still to do: set `OWNER_NOTIFY_EMAIL` and working SMTP in production, deploy, and optionally add a host cron for retries.
 3. **WF-03** login limiter and header trust.
 4. **WF-04** move uploads to object storage.
 5. **WF-07 / WF-06 / WF-05** in one pass: shared JSON helper, order-page state after pay/rate, admin list paging.
@@ -208,12 +208,12 @@ I recorded these as failures at first and then verified the app was right: `422`
 ## 9. Final assessment of real-world readiness
 
 * **Core shopping and fulfilment logic: sound.** Pricing, stock, coupons, concurrency, cancellations and data consistency all held up under deliberate abuse.
-* **Payment path: the WF-01 defect is fixed locally** (once deployed, a customer who clicks Pay twice no longer risks an unrecorded charge). **Still not ready for unattended live use.** WF-02 means the owner would not know an order exists unless they open the admin panel. WF-03 lets anyone block admin access, and WF-04 breaks product photos in production mode.
+* **Payment path: the WF-01 defect is fixed locally** (once deployed, a customer who clicks Pay twice no longer risks an unrecorded charge). **Still not ready for unattended live use.** WF-02 is fixed locally too (the owner gets an email on every new order, payment and refund-needed case) but only works once production has a real mail account configured. WF-03 lets anyone block admin access, and WF-04 breaks product photos in production mode.
 * **Readiness score: 55/100, unchanged** until the fix is deployed and the remaining P1s are done. After the P1 fixes and WF-05 to WF-07 I would expect a **controlled pilot** (a few real orders, with the owner watching) to be reasonable. Open production decisions remain yours: rotating the two owner passwords, restoring the six removed products and confirming the production WhatsApp number.
 
 ---
 
-*Evidence files (my scratch folder, not in the repo):* `register.json` (all 495 results), `suite_a.py` to `suite_f.py`, `wf_lib.py`.
+*Evidence files (my scratch folder, not in the repo):* `register.json` (all 509 results), `suite_a.py` to `suite_f.py`, `wf_lib.py`.
 
 ---
 
@@ -256,3 +256,46 @@ I recorded these as failures at first and then verified the app was right: `422`
 * I did not test a declined card, 3-D Secure or UPI, and no real money moved.
 
 **Not done.** Nothing is committed, pushed or deployed. Production has no orphaned orders (it has no enquiries yet), so no data repair is needed.
+
+---
+
+## 11. WF-02 fix and regression (owner notifications)
+
+**Cause.** Placing an order wrote nothing to the email outbox, a confirmed payment wrote nothing, and nothing in the repo ever called `/api/cron/send-emails`, so even the custom-request and quote emails that were queued were never sent.
+
+**Fix (no schema change, no new dependency, no new service).**
+* New `src/server/email/outbox.ts`: mail is still written to `EmailOutbox` first, then sent right after the response using Next's `after()`. Rows are claimed with a conditional update before sending, so a cron run and a post-response send cannot send the same message twice. If SMTP is not configured at all, rows wait and no retry attempt is used up.
+* New `src/server/email/owner-alerts.ts`: three plain alerts to the owner: **new order**, **payment received**, **refund required** (payment arrived for an already-cancelled order). All customer text is HTML-escaped and subject lines are one line. The alerts contain no order token or private order link.
+* Hooks: `app/api/enquiries/route.ts` (new order), `confirmEnquiryPayment` in `src/server/enquiry/service.ts` (payment and refund alerts, sent only by the caller that actually flipped the status, so five simultaneous webhooks give one email). Every alert is best-effort: a mail problem never fails an order or a payment.
+* `app/api/cron/send-emails/route.ts` now uses the same sender and also accepts `Authorization: Bearer <CRON_SECRET>`; it stays available as a retry path. Failed mail is also retried whenever the next alert is sent.
+* `app/api/custom-orders/route.ts` and the quote route now send their queued mail too, and the custom-request notice goes to the same owner address.
+* `.env.example`: new `OWNER_NOTIFY_EMAIL` (falls back to the `EMAIL_FROM` address).
+
+**Checks.** `tsc --noEmit` clean; `next build` succeeded against the throwaway DB. Mail was received by a small local SMTP catcher I wrote and ran on `127.0.0.1:2526` for the test; no real email was sent anywhere.
+
+| Scenario | Result |
+|---|---|
+| N01 placing an order emails the owner within seconds | Pass |
+| N02 outbox row marked sent after one attempt | Pass |
+| N03 alert does not contain the order token or private link | Pass |
+| N04 alert shows customer, total and items | Pass |
+| N05 `<script>` in the customer name and `<b>` in the city are escaped | Pass |
+| N06 payment confirmed gives exactly one email with 5 simultaneous webhooks | Pass |
+| N07 payment after cancellation gives a REFUND REQUIRED email | Pass |
+| N08 repeat webhook for a paid order sends nothing | Pass |
+| N09 custom request: customer and owner mails are both delivered | Pass |
+| N10 cron accepts Bearer secret; wrong or missing secret gives 401 | Pass |
+| N11 SMTP down: order still created, alert stays queued with the error recorded | Pass |
+| N12 cron retry delivers the queued alert once SMTP is back | Pass |
+| N13 SMTP not configured: order succeeds, alert waits, no attempt used up | Pass |
+| N14 no owner address configured: order succeeds, nothing queued, a warning is logged | Pass |
+| W19-EMAIL-CRON-01 (placing orders notifies the seller) | Fail → **Pass** |
+| Suites A to F, full re-run with mail deliberately unreachable | 472 pass, 36 fail, 1 not run. The only change from the previous run is W19-01 now passing. Nothing that passed now fails. |
+
+**Still open in this area.**
+* **W19-EMAIL-CRON-07 remains a fail by design:** there is still no scheduler. It matters less now (mail goes out immediately), but a failed email is only retried when the next alert is sent or something calls the cron route. If the host supports cron, point it at `/api/cron/send-emails` with the `x-cron-secret` header or a Bearer token. I did not add `vercel.json` because the host is not known (on Vercel's free plan a per-minute cron would break the deploy).
+* WF-19 (cron secret accepted in the URL) is unchanged.
+* **Not covered by alerts:** a customer's chat message to the artisans, custom-order acceptance, and new reviews do not email the owner. Say if you want any of them.
+* The admin link in the email uses `NEXT_PUBLIC_APP_URL`, which Next bakes in at build time, so set it correctly in the production build environment.
+* Needs a real mailbox: production must have `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` and `OWNER_NOTIFY_EMAIL` set. Until then alerts queue and wait, and nothing is lost. I did not touch production settings.
+* Large bursts: each post-response send handles up to 20 queued messages; extras go out with the next alert or the cron.

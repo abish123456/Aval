@@ -5,6 +5,7 @@ import { z } from "zod";
 import { generateEnquiryToken, grantEnquiryAccess } from "@/src/server/enquiry/access";
 import { quoteEnquiry, reserveStock, EnquiryItemError, CouponError, fieldErrorsFrom } from "@/src/server/enquiry/service";
 import { rateLimit, clientIp } from "@/src/server/api/rate-limit";
+import { alertNewOrder } from "@/src/server/email/owner-alerts";
 
 const phone = z
   .string()
@@ -100,6 +101,9 @@ export async function POST(req: NextRequest) {
       });
     }, { timeout: 15000 });
     const totalPaise = enquiry.totalPaise;
+
+    // Tell the owner. Queued after the order is saved; a mail problem never fails the order.
+    await alertNewOrder(enquiry);
 
     // The customer who placed the order can open their link without re-verifying.
     return grantEnquiryAccess(

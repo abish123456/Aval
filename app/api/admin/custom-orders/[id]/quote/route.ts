@@ -6,6 +6,7 @@ import { escapeHtml } from '@/src/server/api/html'
 import { getSession } from '@/src/server/auth/session'
 import { requirePermission, AuthError } from '@/src/server/auth/rbac'
 import { ok, apiError } from '@/src/server/api/helpers'
+import { flushOutboxSoon } from '@/src/server/email/outbox'
 
 const quotePayloadSchema = z.object({
   quotePricePaise: z.number().int().positive('Enter the quote amount').max(100_000_000),
@@ -78,6 +79,8 @@ export async function POST(
         `,
       },
     })
+
+    flushOutboxSoon()
 
     return ok({ customOrder: updated, quoteToken, quoteUrl: quoteLink })
   } catch (error) {

@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { loadPricingSettings } from '@/src/server/pricing/engine'
+import { alertPaymentReceived, alertRefundRequired } from '@/src/server/email/owner-alerts'
 
 type Db = PrismaClient | Prisma.TransactionClient
 
@@ -268,7 +269,7 @@ export async function confirmEnquiryPayment(params: {
 
   if (enquiry.status === 'CANCELLED') {
     // Money arrived for a cancelled order: record it, keep it cancelled, flag a refund.
-    await prisma.enquiry.updateMany({
+    const flagged = await prisma.enquiry.updateMany({
       where: { id: enquiry.id, paymentStatus: { not: 'PAID' } },
       data: {
         paymentStatus: 'PAID',
@@ -276,6 +277,7 @@ export async function confirmEnquiryPayment(params: {
         adminNotes: `${enquiry.adminNotes ? enquiry.adminNotes + '\n' : ''}REFUND REQUIRED: payment ${params.razorpayPaymentId} received after cancellation.`,
       },
     })
+    if (flagged.count > 0) await alertRefundRequired(enquiry, params.razorpayPaymentId)
     return 'PAID_AFTER_CANCEL'
   }
 
@@ -288,7 +290,11 @@ export async function confirmEnquiryPayment(params: {
       ...(enquiry.status === 'ENQUIRY' ? { status: 'CONFIRMED' as const } : {}),
     },
   })
-  return updated.count > 0 ? 'CONFIRMED' : 'ALREADY_PAID'
+  if (updated.count > 0) {
+    await alertPaymentReceived(enquiry, params.razorpayPaymentId) // only the caller that flipped the status alerts
+    return 'CONFIRMED'
+  }
+  return 'ALREADY_PAID'
 }
 
 /** Turn Zod issues into { field: message } for forms. */
