@@ -1,6 +1,6 @@
 # AVAL Store — Automated Workflow Discovery & End-to-End Test Report
 
-Scope: the whole application, discovered from code, routes, UI, APIs and database. During discovery and testing no application source file was modified. Afterwards, on your instructions, I fixed **WF-01** (payment, §10) and **WF-02** (owner notifications, §11). Nothing else has been changed. Every number below comes from `register.json`, my execution register (509 recorded scenarios). Nothing in this report is counted as tested unless it was executed.
+Scope: the whole application, discovered from code, routes, UI, APIs and database. During discovery and testing no application source file was modified. Afterwards, on your instructions, I fixed **WF-01** (payment, §10) **WF-02** (owner notifications, §11) and **WF-03** (login lockout and forged client address, §12). Nothing else has been changed. Every number below comes from `register.json`, my execution register (520 recorded scenarios). Nothing in this report is counted as tested unless it was executed.
 
 Companion documents: `AUDIT_REPORT.md` (static audit, 55/100) and `AUDIT_MANUAL_TEST_PLAN.md`.
 
@@ -11,14 +11,14 @@ Companion documents: `AUDIT_REPORT.md` (static audit, 55/100) and `AUDIT_MANUAL_
 | | |
 |---|---|
 | Workflows discovered | **25** (plus 9 cross-module chains) |
-| Scenarios generated / executed | **509 / 509** (488 original + 21 added: 5 for WF-01, 14 for WF-02, 1 repeated-race probe, 1 settings check that needs a browser) |
-| Passed | **472** (92.7 %) |
-| Failed (real defects or gaps) | **36**, grouped into **21 open issues** (2 × P1, 10 × P2, 9 × P3). WF-01 and WF-02 are fixed locally; one new P2 (WF-23) was found during regression. |
+| Scenarios generated / executed | **520 / 520** (488 original + 32 added: 5 for WF-01, 14 for WF-02, 11 for WF-03, 1 repeated-race probe, 1 settings check that needs a browser) |
+| Passed | **486** (93.5 %) |
+| Failed (real defects or gaps) | **33**, grouped into **20 open issues** (1 × P1, 10 × P2, 9 × P3). WF-01, WF-02 and WF-03 are fixed locally; one new P2 (WF-23) was found during regression. |
 | Blocked / not tested at scenario level | **1** (W17-SETTINGS-11, needs a browser check of a settings value; the related gap is WF-22). See §8 for areas I did not generate scenarios for. |
-| Application source changed | **WF-01** (2 files, committed locally as `bab7ec8`) and **WF-02** (8 files, uncommitted, §11). Neither is deployed. |
+| Application source changed | **WF-01** (2 files, committed locally as `bab7ec8`), **WF-02** (8 files, committed locally as `b25e735`, §11) and **WF-03** (2 files, uncommitted, §12). None is deployed. |
 | Production database | **Untouched.** All tests ran on a throwaway local Postgres. The fix is not deployed, so production behaves as before. |
 
-**Verdict.** The core money path works in the happy path: a customer can browse, order with server-side pricing, pay with Razorpay test mode, chat, and receive fulfilment updates. Stock, coupons and cancellation are consistent under concurrency. But the store is **not safe to run unattended** until the remaining P1 issues are fixed. WF-01 (a customer could be charged while the order stayed unpaid) is now fixed locally and regression-tested; it still needs to be deployed. WF-02 (the owner was never told about orders) is also fixed locally, pending deployment and a real mailbox setting. The most serious open items now: the login limiter can lock the owner out (WF-03) and product photos break in production mode (WF-04).
+**Verdict.** The core money path works in the happy path: a customer can browse, order with server-side pricing, pay with Razorpay test mode, chat, and receive fulfilment updates. Stock, coupons and cancellation are consistent under concurrency. But the store is **not safe to run unattended** until the remaining P1 issues are fixed. WF-01 (a customer could be charged while the order stayed unpaid) is now fixed locally and regression-tested; it still needs to be deployed. WF-02 (the owner was never told about orders) is also fixed locally, pending deployment and a real mailbox setting. WF-03 (anyone could lock the owner out of the admin, and the rate limits could be dodged with a forged header) is also fixed locally. The most serious open item now: product photos break in production mode (WF-04).
 
 ---
 
@@ -90,7 +90,7 @@ Companion documents: `AUDIT_REPORT.md` (static audit, 55/100) and `AUDIT_MANUAL_
 | Workflow | Scenarios | Passed | Failed |
 |---|---:|---:|---:|
 | W01 Browse / search / mobile | 42 | 39 | 3 |
-| W03 Place order | 32 | 29 | 3 |
+| W03 Place order | 32 | 30 | 2 |
 | W04 Order access | 20 | 20 | 0 |
 | W05 Chat / SSE | 20 | 20 | 0 |
 | W06 Payment | 32 | 31 | 1 |
@@ -99,7 +99,7 @@ Companion documents: `AUDIT_REPORT.md` (static audit, 55/100) and `AUDIT_MANUAL_
 | W09 Cancel / stock | 8 | 8 | 0 |
 | W10 Coupons | 28 | 26 | 2 |
 | W11 Custom order | 35 | 30 | 5 |
-| W12 Auth / accounts | 25 | 21 | 4 |
+| W12 Auth / accounts | 36 | 34 | 2 |
 | W13 RBAC matrix | 29 | 28 | 1 |
 | W14 Product lifecycle | 40 | 38 | 2 |
 | W15 Inventory | 11 | 11 | 0 |
@@ -113,7 +113,7 @@ Companion documents: `AUDIT_REPORT.md` (static audit, 55/100) and `AUDIT_MANUAL_
 | W23 Gateway failure | 2 | 2 | 0 |
 | W24 Admin panel UI | 11 | 8 | 3 |
 | W25 Legacy APIs | 28 | 25 | 3 |
-| **Total** | **509** | **472** | **36** |
+| **Total** | **520** | **486** | **33** |
 
 (W02 cart pricing is covered inside W03/W10 scenarios.)
 
@@ -134,7 +134,7 @@ Severity: **P1** = money or the business at risk, fix before launch. **P2** = vi
 |---|---|---|---|
 | WF-01 | **FIXED locally (see §10), not yet deployed.** *Original defect:* **Customer can be charged but the order stays unpaid.** Every click on *Pay* creates a new Razorpay order and overwrites the stored id. A signed payment for the earlier id is rejected (400), and its webhook returns NOT_FOUND. Four parallel clicks make four orders and only the last can ever be matched. Confirms AUD-005. | W06-PAYMENT-03/04/05/25 | `app/api/enquiries/[token]/pay/route.ts` (reuse the open order), `…/pay/verify`, `app/api/webhooks/razorpay-enquiry/route.ts` (match any order id issued for the enquiry) |
 | WF-02 | **FIXED locally (see §11), not yet deployed.** *Original defect:* **The owner is never told about a new order.** 160 orders placed, 0 outbox rows. Only custom requests and quotes queue email. Even those are never sent, because nothing calls `/api/cron/send-emails` (no scheduler in the repo). | W19-EMAIL-CRON-01, 07 | `app/api/enquiries/route.ts` (queue a notification), a scheduler (`vercel.json` or host cron), `app/api/cron/send-emails/route.ts` |
-| WF-03 | **Anyone can lock the owner out of the admin, and the limiter is spoofable.** Login is limited per *email* (10 per 15 min), and successful logins count too, so a legitimate admin can lock themselves out. I locked my own test account twice during this audit. Order and review limits key on `X-Forwarded-For`, which a client can change per request. | W12-AUTH-ACCOUNT-07b/07c, W03-ORDER-CREATE-R02 | `src/server/auth/handlers.ts`, `src/server/api/rate-limit.ts` (count failures only; key on IP + email; trust the proxy's header only) |
+| WF-03 | **FIXED locally (see §12), not yet deployed.** *Original defect:* **Anyone can lock the owner out of the admin, and the limiter is spoofable.** Login is limited per *email* (10 per 15 min), and successful logins count too, so a legitimate admin can lock themselves out. I locked my own test account twice during this audit. Order and review limits key on `X-Forwarded-For`, which a client can change per request. | W12-AUTH-ACCOUNT-07b/07c, W03-ORDER-CREATE-R02 | `src/server/auth/handlers.ts`, `src/server/api/rate-limit.ts` (count failures only; key on IP + email; trust the proxy's header only) |
 | WF-04 | **Product images uploaded in the admin do not show in production mode.** The file is written to `public/uploads` but returns 404 under `next start` (and a serverless host has a read-only disk). Confirms AUD-010. | W18-UPLOAD-02 | `app/api/admin/upload/route.ts` (move to object storage such as Supabase Storage) |
 
 ### P2
@@ -176,7 +176,7 @@ Fix order, smallest safe step first. Only WF-01 has been done. Everything else b
 
 1. ~~**WF-01** payment~~ **Done locally** (open Razorpay order is reused; see §10). Still to do: review the diff, commit, deploy.
 2. ~~**WF-02** notifications~~ **Done locally** (alerts are emailed right after each order and payment; see §11). Still to do: set `OWNER_NOTIFY_EMAIL` and working SMTP in production, deploy, and optionally add a host cron for retries.
-3. **WF-03** login limiter and header trust.
+3. ~~**WF-03** login limiter and header trust~~ **Done locally** (see §12). Still to do: confirm `TRUSTED_PROXY_HOPS` for your host, deploy.
 4. **WF-04** move uploads to object storage.
 5. **WF-07 / WF-06 / WF-05** in one pass: shared JSON helper, order-page state after pay/rate, admin list paging.
 6. WF-08 to WF-13, then the P3 list.
@@ -208,12 +208,12 @@ I recorded these as failures at first and then verified the app was right: `422`
 ## 9. Final assessment of real-world readiness
 
 * **Core shopping and fulfilment logic: sound.** Pricing, stock, coupons, concurrency, cancellations and data consistency all held up under deliberate abuse.
-* **Payment path: the WF-01 defect is fixed locally** (once deployed, a customer who clicks Pay twice no longer risks an unrecorded charge). **Still not ready for unattended live use.** WF-02 is fixed locally too (the owner gets an email on every new order, payment and refund-needed case) but only works once production has a real mail account configured. WF-03 lets anyone block admin access, and WF-04 breaks product photos in production mode.
-* **Readiness score: 55/100, unchanged** until the fix is deployed and the remaining P1s are done. After the P1 fixes and WF-05 to WF-07 I would expect a **controlled pilot** (a few real orders, with the owner watching) to be reasonable. Open production decisions remain yours: rotating the two owner passwords, restoring the six removed products and confirming the production WhatsApp number.
+* **Payment path: the WF-01 defect is fixed locally** (once deployed, a customer who clicks Pay twice no longer risks an unrecorded charge). **Still not ready for unattended live use.** WF-02 is fixed locally too (the owner gets an email on every new order, payment and refund-needed case) but only works once production has a real mail account configured. WF-03 is fixed locally too (a stranger can no longer lock the owner out, and a forged header no longer dodges the limits). WF-04 still breaks product photos in production mode.
+* **Readiness score: 55/100, unchanged** until the fixes are deployed and the remaining P1 (WF-04) is done. After the P1 fixes and WF-05 to WF-07 I would expect a **controlled pilot** (a few real orders, with the owner watching) to be reasonable. Open production decisions remain yours: rotating the two owner passwords, restoring the six removed products and confirming the production WhatsApp number.
 
 ---
 
-*Evidence files (my scratch folder, not in the repo):* `register.json` (all 509 results), `suite_a.py` to `suite_f.py`, `wf_lib.py`.
+*Evidence files (my scratch folder, not in the repo):* `register.json` (all 520 results), `suite_a.py` to `suite_f.py`, `wf_lib.py`.
 
 ---
 
@@ -299,3 +299,40 @@ I recorded these as failures at first and then verified the app was right: `422`
 * The admin link in the email uses `NEXT_PUBLIC_APP_URL`, which Next bakes in at build time, so set it correctly in the production build environment.
 * Needs a real mailbox: production must have `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` and `OWNER_NOTIFY_EMAIL` set. Until then alerts queue and wait, and nothing is lost. I did not touch production settings.
 * Large bursts: each post-response send handles up to 20 queued messages; extras go out with the next alert or the cron.
+
+## 12. WF-03 fix and regression (login lockout and spoofable client address)
+
+**Cause.** `POST_login` counted every attempt against the *email* alone (10 per 15 minutes), before the password was checked and including successful logins. So a stranger could lock the owner out by failing 10 logins, and the owner could lock themselves out by logging in and out. Separately, `clientIp` used the left-most `X-Forwarded-For` value, which the visitor controls, so every per-address limit (orders, reviews, coupons, registration, order tracking, login) could be dodged by changing that header.
+
+**Fix (two files, no schema change, no new dependency).**
+* `src/server/auth/handlers.ts`: the account limit is now **per account and per address** (10 per 15 min), plus 30 per address across all accounts. A successful login clears the account counter and gives back its slot in the address counter. A stranger guessing the owner's password now only blocks their own address, and a legitimate admin cannot lock themselves out. Interleaving valid logins does not buy extra guesses (the address counter only gives back the slot the valid login used).
+* `src/server/api/rate-limit.ts`: new `rateLimitReset` and `rateLimitRefund`. `clientIp` now reads the address that the **proxy** added (N-th entry from the right of `X-Forwarded-For`), validates it as an IP, and falls back to `X-Real-IP`, then `unknown`. N comes from the new setting `TRUSTED_PROXY_HOPS` (default 1, which fits Vercel, Cloudflare or one nginx). `0` ignores the headers entirely.
+* `.env.example` (git-ignored, so not in the commit): documents `TRUSTED_PROXY_HOPS`.
+
+**Checks.** `tsc --noEmit` clean; `next build` succeeded against the throwaway DB. Everything ran on a throwaway local Postgres and my own test server; production was not touched.
+
+| Scenario | Result |
+|---|---|
+| W12-AUTH-ACCOUNT-07b 13 failed logins from a stranger do not stop the owner logging in from another address | Fail → **Pass** |
+| N02 the attacker's own address stays blocked after 10 failures | Pass |
+| W12-AUTH-ACCOUNT-07c 40 successful owner logins in a row all succeed | Fail → **Pass** |
+| N04 nine typos then a correct login, three times (27 typos), never locks | Pass |
+| N05 10 wrong passwords then 429; correct password also refused during the lock | Pass |
+| N06 a different account from the locked address can still log in | Pass |
+| N07 one address trying 34 different accounts is cut off after 30 | Pass |
+| N08 interleaving valid logins does not reset the per-address cap | Pass |
+| W03-ORDER-CREATE-R02 forging `X-Forwarded-For` does not dodge the order limit | Fail → **Pass** |
+| N10 a genuinely different visitor address is not affected by that block | Pass |
+| N11 the login limit cannot be dodged with forged headers | Pass |
+| N12 non-IP header values share one bucket (cannot be used to bypass) | Pass |
+| N13 `TRUSTED_PROXY_HOPS=2` reads the 2nd entry from the right | Pass |
+| N14 `TRUSTED_PROXY_HOPS=0` ignores the headers | Pass |
+| Suites A to F, full re-run | 486 pass, 33 fail, 1 not run (520 scenarios). Nothing that passed before now fails. |
+
+**Limits and things to know.**
+* **Set the proxy count for your host.** Next.js route handlers do not expose the socket address, so the app has to trust the proxy's header. If the app is reachable directly with *no* proxy in front, a visitor can still forge the right-most value. If your host has two proxies (for example Cloudflare in front of nginx), set `TRUSTED_PROXY_HOPS=2`. I do not know your host.
+* **Counters are still in memory.** They reset when the server restarts, and each serverless instance keeps its own. Moving them to Postgres would fix that but is a larger change I did not make.
+* **No lock on the account itself.** A botnet using many addresses can still guess one account's password at 10 tries per address per 15 minutes. bcrypt slows each guess and a strong owner password makes that impractical, but the passwords in the seed file (AUD-001) are not strong. Rotating them is still your decision.
+* **Two of my own scripts were wrong, not the app.** The expired-session check W12-AUTH-ACCOUNT-22 compared against the database's local clock instead of UTC and showed a false fail in this run. I fixed the SQL and it passes. Suite C also stops early if leftover coupons `AUDIT5` and `AUDIT6` from an earlier run are still in the throwaway database, so I cleared them before the final run.
+
+---

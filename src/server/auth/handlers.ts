@@ -5,7 +5,7 @@ import { prisma } from '@/lib/db'
 import { createSession, getSession, deleteSession } from '@/src/server/auth/session'
 import { ok, apiError } from '@/src/server/api/helpers'
 import { AuthError } from '@/src/server/auth/rbac'
-import { rateLimit, clientIp } from '@/src/server/api/rate-limit'
+import { rateLimit, rateLimitReset, rateLimitRefund, clientIp } from '@/src/server/api/rate-limit'
 
 function tooMany(seconds: number) {
   return NextResponse.json(
@@ -74,10 +74,19 @@ export async function POST_login(req: NextRequest): Promise<NextResponse> {
     }
     const body = { ...parsed.data, email: parsed.data.email.trim().toLowerCase() }
 
-    // 10 attempts per account and 30 per connection every 15 minutes
-    const byIp = rateLimit(`login:ip:${clientIp(req)}`, 30, 15 * 60 * 1000)
-    const byEmail = rateLimit(`login:email:${body.email}`, 10, 15 * 60 * 1000)
-    if (!byIp.ok || !byEmail.ok) return tooMany(Math.max(byIp.retryAfterSeconds, byEmail.retryAfterSeconds))
+    // Brute-force guard that cannot be used to lock someone else out:
+    //  - 10 tries per account PER CONNECTION and 30 per connection, every 15
+    //    minutes. Keying the account limit on email + address means a stranger
+    //    guessing the owner's password only blocks themselves.
+    //  - A successful login clears the account counter and gives back its slot
+    //    in the connection counter, so a legitimate admin is never locked out
+    //    by their own logins.
+    const ip = clientIp(req)
+    const ipKey = `login:ip:${ip}`
+    const pairKey = `login:fail:${body.email}|${ip}`
+    const byIp = rateLimit(ipKey, 30, 15 * 60 * 1000)
+    const byPair = rateLimit(pairKey, 10, 15 * 60 * 1000)
+    if (!byIp.ok || !byPair.ok) return tooMany(Math.max(byIp.retryAfterSeconds, byPair.retryAfterSeconds))
 
     const user = await prisma.user.findFirst({ where: { email: { equals: body.email, mode: 'insensitive' } } })
 
@@ -90,6 +99,8 @@ export async function POST_login(req: NextRequest): Promise<NextResponse> {
     const passwordMatch = await bcrypt.compare(body.password, user.passwordHash)
     if (!passwordMatch) return invalid()
 
+    rateLimitReset(pairKey)
+    rateLimitRefund(ipKey)
     await createSession(user.id)
 
     return ok({ id: user.id, name: user.name, email: user.email, role: user.role })
